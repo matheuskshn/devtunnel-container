@@ -25,3 +25,5 @@ apps/desktop/.vs/
 apps/desktop/**/*.user
 apps/desktop/**/__pycache__/
 apps/desktop/**/*.pyc
+
+.playwright-mcp
