@@ -1,5 +1,5 @@
 import type { Tunnel, TunnelStatus } from "@microsoft/dev-tunnels-contracts";
-import { check } from "./model.js";
+import { check, HubError } from "./model.js";
 
 export interface TunnelUsage {
   download_total_bytes?: number;
@@ -155,7 +155,7 @@ export function parseCliLimits(value: unknown, now = new Date()): AccountLimits 
     else if (typeof obj.name === "string" || typeof obj.Name === "string") rawItems = [obj];
     else rawItems = [];
   } else {
-    throw new Error("LIMITS_SCHEMA_UNSUPPORTED");
+    throw new HubError("LIMITS_SCHEMA_UNSUPPORTED");
   }
   check(rawItems.length <= 32, "LIMITS_SCHEMA_UNSUPPORTED");
   return {

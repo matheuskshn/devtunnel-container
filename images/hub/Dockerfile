@@ -114,9 +114,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade 
 COPY --from=cli-servicing /serviced/cli/ /opt/devtunnel/cli/
 COPY --from=cli-servicing /serviced/evidence/ /opt/devtunnel/evidence/
 COPY bin/cli-library-patches.json /opt/devtunnel/evidence/cli-library-patches.json
-COPY --from=build /build/dist/relay-diagnostics.js /opt/hub/dist/relay-diagnostics.js
-COPY --from=build /build/dist/worker.js /opt/hub/dist/worker.js
-COPY --from=build /build/dist/manager.js /opt/hub/dist/manager.js
+COPY --from=build /build/dist/ /opt/hub/dist/
+COPY web/ /opt/hub/web/
 USER 1000:1000
 RUN task_home="$(mktemp -d /tmp/cli-servicing-smoke.XXXXXXXX)" \
     && mkdir -p "$task_home/.config" "$task_home/.local/share" "$task_home/.cache" \

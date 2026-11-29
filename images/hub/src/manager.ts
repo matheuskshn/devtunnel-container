@@ -523,7 +523,15 @@ export class Manager {
       if (this.stopping || !s.desired || this.replacements.has(s.id)) return;
       void this.fail(
         s,
-        new HubError(code === 75 ? "AUTH_REQUIRED" : code === 78 ? "HOST_REPLACED" : "WORKER_FAILED"),
+        new HubError(
+          code === 75
+            ? "AUTH_REQUIRED"
+            : code === 78
+              ? "HOST_REPLACED"
+              : s.error === "QUOTA_EXCEEDED"
+                ? "QUOTA_EXCEEDED"
+                : "WORKER_FAILED",
+        ),
       );
     });
     worker.send({
