@@ -4,7 +4,7 @@ using DevTunnelToolkit.Core;
 namespace DevTunnelToolkit.DevTunnels;
 
 /// <summary>The CLI obtains a tunnel-scoped token; the official SDK keeps relay and port mapping.</summary>
-public sealed class CliTunnelService : ITunnelService
+public sealed class CliTunnelService : ITunnelService, IAccountLimitsService
 {
     private readonly ITunnelService native;
     private readonly CliAuthenticationService cli;
@@ -48,6 +48,18 @@ public sealed class CliTunnelService : ITunnelService
         if (!IsCli(account)) return await native.ConnectAsync(account, profile, cancellationToken);
         var token = await IssueConnectTokenAsync(account, profile, cancellationToken);
         return await scopedService(token).ConnectAsync(TokenAccount(profile), profile, cancellationToken);
+    }
+
+    public async Task<AccountLimitsSnapshot> GetLimitsAsync(AccountProfile account, CancellationToken cancellationToken)
+    {
+        if (!IsCli(account))
+        {
+            return native is IAccountLimitsService limitsService
+                ? await limitsService.GetLimitsAsync(account, cancellationToken)
+                : throw new ToolkitException("LIMITS_UNSUPPORTED");
+        }
+        using var json = OfficialCliJson.Parse(await cli.RunAsAsync(account, ["limits", "--json"], cancellationToken));
+        return AccountLimitsParser.ParseCliLimits(account.Id, json.RootElement, DateTimeOffset.UtcNow);
     }
 
     private async Task<string> IssueConnectTokenAsync(AccountProfile account, TunnelProfile profile, CancellationToken cancellationToken)

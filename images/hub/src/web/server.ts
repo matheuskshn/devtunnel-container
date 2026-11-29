@@ -1005,6 +1005,7 @@ export class WebConsole {
         "login",
         "start",
         "stop",
+        "limits",
         "logout",
         "remove",
         "configure",

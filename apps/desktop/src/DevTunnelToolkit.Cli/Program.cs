@@ -138,7 +138,7 @@ internal static class Program
                     Console.WriteLine("Credential stored.");
                     return 0;
                 }
-                if (action is not ("validate" or "remove" or "discover" or "cancel")) throw new ToolkitException("INVALID_ARGUMENTS");
+                if (action is not ("validate" or "limits" or "remove" or "discover" or "cancel")) throw new ToolkitException("INVALID_ARGUMENTS");
                 Print(await client.CallAsync<JsonElement>("account." + action, new { id }, stop.Token), true);
                 return 0;
             }
@@ -221,7 +221,7 @@ internal static class Program
         account list
         CLI login options: --login-mode browser|device-code|windows
         Provider aliases: entra|ms|aad, gh, windows|integrated-windows
-        account login|cancel|validate|discover|remove ACCOUNT_ID
+        account login|cancel|validate|limits|discover|remove ACCOUNT_ID
         account import-token ACCOUNT_ID --token-stdin
         tunnel add ACCOUNT_ID TUNNEL.CLUSTER [--remote-port PORT --local-port PORT] [--alias NAME] [--auto-connect]
         tunnel list

@@ -78,6 +78,7 @@ const actions = {
   login: "Autenticar",
   start: "Iniciar",
   stop: "Parar",
+  limits: "Atualizar limites",
   logout: "Desconectar conta",
   remove: "Remover do Hub",
   configure: "Atualizar validade",
@@ -91,6 +92,8 @@ const messages = {
   CREDENTIAL_REPLACEMENT_UNSUPPORTED: "Este armazenamento precisa ser atualizado para permitir reconexão protegida.",
   LOGIN_TOKEN_EXPIRED:
     "O login do Dev Tunnel expirou. Use Conectar ou Reconectar para autenticar novamente.",
+  QUOTA_EXCEEDED:
+    "Cota de banda ou limite do serviço Dev Tunnels atingido (HTTP 429). Verifique o consumo e a data de reset da conta.",
   IDENTITY_SCHEMA_UNSUPPORTED:
     "O CLI retornou um formato de identidade desconhecido. Verifique a versão do Dev Tunnel CLI.",
   INVALID_TUNNEL_EXPIRATION:
@@ -757,9 +760,42 @@ function sessionButtons(session) {
       : `<button class="small" data-action="${action}" data-id="${escapeHtml(session.id)}">${icon(kind)}${label}</button>`;
   return `<div class="row-actions">${primary}<button class="small" data-detail="${escapeHtml(session.id)}" title="Detalhes e ações" aria-label="Detalhes de ${escapeHtml(sessionLabel(session))}">${icon("dots")}</button></div>`;
 }
+function formatBytes(bytes) {
+  if (typeof bytes !== "number" || !Number.isFinite(bytes) || bytes < 0)
+    return "-";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let value = bytes;
+  let idx = 0;
+  while (value >= 1024 && idx < units.length - 1) {
+    value /= 1024;
+    idx += 1;
+  }
+  return `${idx === 0 ? Math.round(value) : value.toFixed(value >= 100 ? 0 : 1)} ${units[idx]}`;
+}
+function bandwidthLimit(session) {
+  return session.account_limits?.items?.find(
+    (item) => item.name === "BandwidthPerUser",
+  ) ?? session.account_limits?.items?.[0];
+}
+function usageSummary(session) {
+  const parts = [];
+  const u = session.tunnel_usage;
+  if (u && (u.download_total_bytes !== undefined || u.upload_total_bytes !== undefined)) {
+    const total = (u.download_total_bytes ?? 0) + (u.upload_total_bytes ?? 0);
+    parts.push(`Túnel: ${formatBytes(total)}`);
+  }
+  const lim = bandwidthLimit(session);
+  if (lim) {
+    const quota = lim.current_text && lim.limit_text
+      ? `${lim.current_text} / ${lim.limit_text}`
+      : lim.limit_text ?? lim.current_text ?? "";
+    if (quota) parts.push(`Cota: ${quota}`);
+  }
+  return parts.length ? `<small>${escapeHtml(parts.join(" · "))}</small>` : "";
+}
 function sessionRow(session) {
   const provider = session.provider === "github" ? "GitHub" : "Microsoft";
-  return `<tr><td><div class="cell-title"><span class="cell-icon">${icon("tunnel")}</span><div><strong>${escapeHtml(sessionLabel(session))}</strong><small>${escapeHtml(session.identity?.user_login ?? "Identidade ainda não vinculada")}</small></div></div></td><td>${provider}</td><td>${statusBadge(session.status)}<small>${escapeHtml(session.error ? messages[session.error] ?? session.error : authSummary(session))}</small></td><td>${proxyMapping(session)}</td><td>${sessionButtons(session)}</td></tr>`;
+  return `<tr><td><div class="cell-title"><span class="cell-icon">${icon("tunnel")}</span><div><strong>${escapeHtml(sessionLabel(session))}</strong><small>${escapeHtml(session.identity?.user_login ?? "Identidade ainda não vinculada")}</small></div></div></td><td>${provider}</td><td>${statusBadge(session.status)}<small>${escapeHtml(session.error ? messages[session.error] ?? session.error : authSummary(session))}</small>${usageSummary(session)}</td><td>${proxyMapping(session)}</td><td>${sessionButtons(session)}</td></tr>`;
 }
 function sessionLabel(session) {
   if (session.tunnel_id) return session.tunnel_id;
@@ -1264,7 +1300,7 @@ function detailActions(id) {
   const main = ["connect", "stop", "reconnect"]
     .map((action) => sessionActionButton(action, id))
     .join("");
-  const advanced = ["login", "start", "logout"]
+  const advanced = ["limits", "login", "start", "logout"]
     .map((action) => sessionActionButton(action, id))
     .join("");
   const remove =
@@ -1320,6 +1356,36 @@ function sessionDetails(session) {
     ],
     ["Última verificação do recurso", dateTime(session.tunnel_last_verified_at)],
     ["Última renovação do recurso", dateTime(session.tunnel_last_renewed_at)],
+    [
+      "Consumo do túnel (download / upload)",
+      session.tunnel_usage
+        ? `${formatBytes(session.tunnel_usage.download_total_bytes)} / ${formatBytes(session.tunnel_usage.upload_total_bytes)} (total ${formatBytes((session.tunnel_usage.download_total_bytes ?? 0) + (session.tunnel_usage.upload_total_bytes ?? 0))})`
+        : "Não disponível",
+    ],
+    [
+      "Conexões (host / clientes)",
+      session.tunnel_usage &&
+      (session.tunnel_usage.host_connections !== undefined ||
+        session.tunnel_usage.client_connections !== undefined)
+        ? `${session.tunnel_usage.host_connections ?? "-"} / ${session.tunnel_usage.client_connections ?? "-"}`
+        : "Não disponível",
+    ],
+    [
+      "Consumo observado em",
+      dateTime(session.tunnel_usage?.observed_at),
+    ],
+    ...(() => {
+      const lim = bandwidthLimit(session);
+      if (!lim) return [["Cota da conta", "Não disponível"]];
+      return [
+        [
+          `Cota (${lim.name})`,
+          `${lim.current_text ?? formatBytes(lim.current_bytes)} / ${lim.limit_text ?? formatBytes(lim.limit_bytes)}`,
+        ],
+        ["Reset da cota", lim.resets_after ?? "Não informado"],
+        ["Limites observados em", dateTime(session.account_limits?.observed_at)],
+      ];
+    })(),
     ["ID interno da sessão", session.id],
     ["Mapeamento atual", `${session.proxy_port} → ${session.listener}`],
     ["Porta configurada", overview.proxyPort],

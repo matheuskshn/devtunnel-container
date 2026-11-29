@@ -288,6 +288,8 @@ public sealed partial class ToolkitViewModel(IToolkitGateway gateway, Action<Act
             "CLI_DNS_FAILED" => "O CLI não conseguiu resolver o endereço do serviço de túneis. Verifique o DNS e a rede deste computador.",
             "CLI_NETWORK_FAILED" => "O CLI não conseguiu acessar o serviço de túneis pela rede deste computador.",
             "CLI_SERVICE_UNAVAILABLE" or "CLI_RATE_LIMITED" => "O serviço de gerenciamento de túneis está temporariamente indisponível. Aguarde a nova tentativa.",
+            "QUOTA_EXCEEDED" => "Cota de banda ou limite do serviço Dev Tunnels atingido (HTTP 429). Verifique o consumo e a data de reset da conta.",
+            "LIMITS_REQUIRES_ACCOUNT" => "Tokens de túnel não permitem consultar cotas da conta.",
             "REMOTE_WAIT_CANCELLED" => "Espera cancelada. Uma alteração já recebida pelo servidor pode continuar. Consulte o recurso antes de tentar novamente.",
             "REMOTE_CREATED_REFRESH_REQUIRED" => "O recurso foi criado, mas a consulta final não foi concluída. Atualize a lista antes de tentar novamente. Não crie outro túnel automaticamente.",
             "REMOTE_RESOURCE_IN_USE" => "Pare os perfis clientes e a hospedagem local deste túnel antes de alterar portas, permissões ou excluir o recurso.",

@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { access } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { HubError } from "./model.js";
+import { isQuotaExceededOutput } from "./limits.js";
 
 export function cleanEnvironment(): NodeJS.ProcessEnv {
   // Do not leak the administrator's tokens, proxy configuration or home to workers.
@@ -174,6 +175,8 @@ export async function command(
         return reject(new HubError("TUNNEL_NOT_FOUND"));
       if (/Conflict with existing entity/i.test(stdout + stderr))
         return reject(new HubError("TUNNEL_NAME_CONFLICT"));
+      if (isQuotaExceededOutput(stdout + stderr))
+        return reject(new HubError("QUOTA_EXCEEDED"));
       reject(new HubError("COMMAND_FAILED"));
     });
   });

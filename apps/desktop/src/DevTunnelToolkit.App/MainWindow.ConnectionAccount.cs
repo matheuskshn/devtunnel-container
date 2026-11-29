@@ -22,6 +22,12 @@ public sealed partial class MainWindow
         var validate = ActionButton("Validar conta", async () => await _model.ActionAsync("account.validate", account.Id));
         validate.IsEnabled = !active;
         actions.Children.Add(validate);
+        if (account.Provider != AccountProvider.TunnelToken)
+        {
+            var limitsBtn = ActionButton("Consultar limites", async () => await _model.ActionAsync("account.limits", account.Id));
+            limitsBtn.IsEnabled = !active;
+            actions.Children.Add(limitsBtn);
+        }
         if (active) actions.Children.Add(ActionButton("Cancelar login", async () => await _model.ActionAsync("account.cancel", account.Id)));
         content.Children.Add(actions);
         content.Children.Add(new ActivityPanel(_model, () => _model.AccountActivity(account.Id)));
@@ -34,7 +40,30 @@ public sealed partial class MainWindow
             content.Children.Add(ActionButton("Copiar código", async () => { if (Clipboard is { } clipboard) await clipboard.SetTextAsync(challenge.UserCode); }));
         }
         if (login?.ErrorCode is { } code) content.Children.Add(Text(ToolkitViewModel.FriendlyError(new ToolkitException(code)), 11));
+        if (snapshot.AccountLimits.FirstOrDefault(l => l.AccountId == account.Id) is { } limits)
+        {
+            var bw = limits.Items.FirstOrDefault(i => i.Name == "BandwidthPerUser") ?? limits.Items.FirstOrDefault();
+            if (bw is not null)
+            {
+                var reset = string.IsNullOrWhiteSpace(bw.ResetsAfter) ? "" : $" · reset: {bw.ResetsAfter}";
+                content.Children.Add(Text($"Cota ({bw.Name}): {bw.CurrentText ?? FormatBytes(bw.CurrentBytes)} / {bw.LimitText ?? FormatBytes(bw.LimitBytes)}{reset}", 11, color: "Muted"));
+            }
+            else if (limits.ErrorCode is { } limErr)
+            {
+                content.Children.Add(Text($"Limites indisponíveis ({limErr})", 11, color: "Muted"));
+            }
+        }
         content.Children.Add(Text($"Conta: {AccountStatus(account.Status)} · última validação: {FormatDate(account.LastValidatedAt)}", 11, color: "Muted"));
         return content;
+    }
+
+    private static string FormatBytes(long? bytes)
+    {
+        if (bytes is null or < 0) return "-";
+        string[] units = ["B", "KB", "MB", "GB", "TB"];
+        double value = bytes.Value;
+        var idx = 0;
+        while (value >= 1024 && idx < units.Length - 1) { value /= 1024; idx++; }
+        return idx == 0 ? $"{(long)Math.Round(value)} B" : $"{value.ToString(value >= 100 ? "0" : "0.0")} {units[idx]}";
     }
 }

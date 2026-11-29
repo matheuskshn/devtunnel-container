@@ -367,6 +367,13 @@ public sealed partial class MainWindow : Window
             if (snapshot.Accounts.FirstOrDefault(a => a.Id == tunnel.AccountId) is { } account)
                 info.Children.Add(ConnectionAccountControls(snapshot, account));
             if (state?.NextRetryAt is { } retry) info.Children.Add(Text($"Tentativa {state.RetryCount} · próxima {FormatDate(retry)}", 11, color: "Muted"));
+            if (state?.Usage is { } usage && (usage.DownloadTotalBytes is not null || usage.UploadTotalBytes is not null))
+            {
+                var down = FormatBytes(usage.DownloadTotalBytes);
+                var up = FormatBytes(usage.UploadTotalBytes);
+                var total = FormatBytes((usage.DownloadTotalBytes ?? 0) + (usage.UploadTotalBytes ?? 0));
+                info.Children.Add(Text($"Consumo do túnel: ↓ {down} · ↑ {up} (total {total})", 11, color: "Muted"));
+            }
             if (state?.TunnelExpiresAt is { } expires) info.Children.Add(Text($"Recurso remoto expira em {FormatDate(expires)}", 11, color: "Muted"));
             Grid.SetRow(info, 1); Grid.SetColumnSpan(info, 3); row.Children.Add(info);
             rows.Children.Add(Card(row, 14));

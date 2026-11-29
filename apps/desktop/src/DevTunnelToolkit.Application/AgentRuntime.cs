@@ -18,6 +18,7 @@ public sealed partial class AgentRuntime(IStateStore store, ICredentialVault vau
     private readonly Dictionary<string, RunningOperation> loggingIn = [];
     private readonly ConcurrentDictionary<string, ConnectionStatus> connections = new();
     private readonly ConcurrentDictionary<string, LoginStatus> logins = new();
+    private readonly ConcurrentDictionary<string, AccountLimitsSnapshot> accountLimits = new();
     private readonly Queue<LogEntry> recentLogs = new();
     private readonly Channel<LogEntry> logQueue = Channel.CreateBounded<LogEntry>(new BoundedChannelOptions(512) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
     private ToolkitState state = ToolkitState.Empty;
@@ -92,7 +93,8 @@ public sealed partial class AgentRuntime(IStateStore store, ICredentialVault vau
             Services = state.Services,
             ServiceStatuses = [.. serviceStatuses.Values.OrderBy(s => s.ServiceId)],
             HostStatuses = [.. hostStatuses.Values.OrderBy(h => h.ProfileId)],
-            DiagnosticEcho = CurrentEcho
+            DiagnosticEcho = CurrentEcho,
+            AccountLimits = [.. accountLimits.Values.OrderBy(l => l.AccountId)]
         };
     }
 
@@ -184,6 +186,15 @@ public sealed partial class AgentRuntime(IStateStore store, ICredentialVault vau
                         await SaveAccountAsync(validated, cancellationToken);
                         return validated;
                     }
+                case "account.limits":
+                    {
+                        var account = Account(Id(payload));
+                        if (tunnels is not IAccountLimitsService limitsService)
+                            throw new ToolkitException("LIMITS_UNSUPPORTED");
+                        var limits = await limitsService.GetLimitsAsync(account, cancellationToken);
+                        accountLimits[account.Id] = limits;
+                        return limits;
+                    }
                 case "account.import-token":
                     {
                         var account = Account(Id(payload));
@@ -205,6 +216,7 @@ public sealed partial class AgentRuntime(IStateStore store, ICredentialVault vau
                         await authentication.LogoutAsync(account, cancellationToken);
                         await SaveAsync(state with { Accounts = [.. state.Accounts.Where(a => a.Id != account.Id)] }, cancellationToken);
                         logins.TryRemove(account.Id, out _);
+                        accountLimits.TryRemove(account.Id, out _);
                         Log("Information", "ACCOUNT_REMOVED", "Local account removed.");
                         return true;
                     }
@@ -393,7 +405,8 @@ public sealed partial class AgentRuntime(IStateStore store, ICredentialVault vau
                     profile = await SaveEffectiveMappingsAsync(profile, requested, mapping.Ports, cancellationToken);
                     var connectedAt = DateTimeOffset.UtcNow;
                     SetStatus(new(profile.Id, ConnectionState.Connected, connectedAt, retries, Ports: [.. mapping.Ports], TunnelExpiresAt: remote.ExpiresAt)
-                    { MetadataVerifiedAt = connectedAt });
+                    { MetadataVerifiedAt = connectedAt, Usage = remote.Usage });
+                    await RefreshAccountLimitsBestEffortAsync(account, force: false, cancellationToken);
                     Log("Information", "TUNNEL_CONNECTED", "Tunnel connected and local listeners ready.", profile.Id);
                     var proxyFailures = 0;
                     var connectedClock = Stopwatch.StartNew();
@@ -442,9 +455,10 @@ public sealed partial class AgentRuntime(IStateStore store, ICredentialVault vau
                     var code = ErrorCode(error);
                     var authRequired = code is "AUTH_REQUIRED" or "AUTHENTICATION_REQUIRED" or "AUTHENTICATION_EXPIRED" or "LOGIN_TOKEN_EXPIRED" or "AUTH_CLIENT_ID_REQUIRED" or "ACCESS_TOKEN_EXPIRED" or "CLI_ACCOUNT_CHANGED";
                     if (authRequired) await UpdateAuthenticationObservationAsync(account.Id, true, cancellationToken);
+                    if (code == "QUOTA_EXCEEDED") await RefreshAccountLimitsBestEffortAsync(account, force: true, cancellationToken);
                     var stage = ConnectionFailureStage(error, "relay_or_metadata");
                     Log("Warning", code, $"Connection interrupted during {stage}. Check the connection status for the next action.", profile.Id);
-                    if (authRequired || !profile.Reconnect.Enabled || retries >= profile.Reconnect.MaxRetries || code is "PORT_IN_USE" or "LOCAL_PORT_UNAVAILABLE" or "PORT_RANGE_EXHAUSTED" or "NO_PORTS_SELECTED" or "DUPLICATE_OR_EXCESSIVE_MAPPINGS" or "REMOTE_PORT_NOT_FOUND" or "TUNNEL_ACCESS_DENIED")
+                    if (authRequired || !profile.Reconnect.Enabled || retries >= profile.Reconnect.MaxRetries || code is "PORT_IN_USE" or "LOCAL_PORT_UNAVAILABLE" or "PORT_RANGE_EXHAUSTED" or "NO_PORTS_SELECTED" or "DUPLICATE_OR_EXCESSIVE_MAPPINGS" or "REMOTE_PORT_NOT_FOUND" or "TUNNEL_ACCESS_DENIED" or "QUOTA_EXCEEDED")
                     {
                         SetStatus(new(profile.Id, authRequired ? ConnectionState.AuthenticationRequired : ConnectionState.Failed, RetryCount: retries, ErrorCode: code));
                         return;
@@ -653,7 +667,13 @@ public sealed partial class AgentRuntime(IStateStore store, ICredentialVault vau
                 };
             });
     }
-    private static string ErrorCode(Exception error) => error is ToolkitException toolkit ? toolkit.Code : error is OperationCanceledException ? "OPERATION_TIMEOUT" : "CONNECTION_FAILED";
+    private static string ErrorCode(Exception error) => error switch
+    {
+        ToolkitException toolkit => toolkit.Code,
+        System.Net.Http.HttpRequestException { StatusCode: System.Net.HttpStatusCode.TooManyRequests } => "QUOTA_EXCEEDED",
+        OperationCanceledException => "OPERATION_TIMEOUT",
+        _ => "CONNECTION_FAILED"
+    };
 
     private void Log(string level, string code, string message, string? profileId = null)
     {

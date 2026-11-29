@@ -1,4 +1,6 @@
 import {randomBytes} from 'node:crypto';
+import type { TunnelUsage, AccountLimit, AccountLimits } from './limits.js';
+export type { TunnelUsage, AccountLimit, AccountLimits };
 
 export type Provider = 'microsoft' | 'github';
 export const DEFAULT_PROXY_PORT = 3140;
@@ -16,6 +18,8 @@ export interface Session {
   host_token_issued_at?: string; host_token_expires_at?: string;
   tunnel_expires_at?: string; tunnel_custom_expiration_seconds?: number;
   tunnel_last_verified_at?: string; tunnel_last_renewed_at?: string;
+  tunnel_usage?: TunnelUsage;
+  account_limits?: AccountLimits;
   proxy_port?: number;
   socks_port?: number; socks_listener?: number;
   listener: number; identity?: Identity; desired: boolean; status: Status;

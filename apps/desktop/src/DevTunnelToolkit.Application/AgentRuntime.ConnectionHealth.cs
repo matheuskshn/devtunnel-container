@@ -31,7 +31,8 @@ public sealed partial class AgentRuntime
                 throw new ToolkitException("REMOTE_PORTS_CHANGED");
             await UpdateAuthenticationObservationAsync(account.Id, false, deadline.Token);
             if (connections.TryGetValue(profile.Id, out var live))
-                SetStatus(live with { TunnelExpiresAt = remote.ExpiresAt, MetadataErrorCode = null, MetadataVerifiedAt = DateTimeOffset.UtcNow });
+                SetStatus(live with { TunnelExpiresAt = remote.ExpiresAt, MetadataErrorCode = null, MetadataVerifiedAt = DateTimeOffset.UtcNow, Usage = remote.Usage ?? live.Usage });
+            await RefreshAccountLimitsBestEffortAsync(account, force: false, deadline.Token);
         }
         catch (Exception error) when (!cancellationToken.IsCancellationRequested && IsTransientMetadataFailure(error))
         {
@@ -68,5 +69,30 @@ public sealed partial class AgentRuntime
         if (targets.Length > 0 && connections.TryGetValue(profile.Id, out var live))
             SetStatus(live with { ProxyVerifiedAt = DateTimeOffset.UtcNow });
         return null;
+    }
+
+    private static readonly TimeSpan AccountLimitsCacheTtl = TimeSpan.FromMinutes(10);
+
+    private async Task RefreshAccountLimitsBestEffortAsync(AccountProfile account, bool force, CancellationToken cancellationToken)
+    {
+        if (account.Provider == AccountProvider.TunnelToken || tunnels is not IAccountLimitsService limitsService)
+            return;
+        if (!force && accountLimits.TryGetValue(account.Id, out var cached) &&
+            DateTimeOffset.UtcNow - cached.ObservedAt < AccountLimitsCacheTtl)
+            return;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(15));
+        try
+        {
+            var limits = await limitsService.GetLimitsAsync(account, deadline.Token);
+            accountLimits[account.Id] = limits;
+        }
+        catch (Exception error) when (!cancellationToken.IsCancellationRequested)
+        {
+            var code = ErrorCode(error);
+            if (!accountLimits.ContainsKey(account.Id))
+                accountLimits[account.Id] = new AccountLimitsSnapshot(account.Id, [], DateTimeOffset.UtcNow, code);
+            Log("Warning", "ACCOUNT_LIMITS_UNAVAILABLE", $"Account limits refresh failed ({code}); active connections preserved.");
+        }
     }
 }

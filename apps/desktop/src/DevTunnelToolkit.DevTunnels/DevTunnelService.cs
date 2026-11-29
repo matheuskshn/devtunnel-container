@@ -9,8 +9,23 @@ using SdkConnectionStatus = Microsoft.DevTunnels.Connections.ConnectionStatus;
 
 namespace DevTunnelToolkit.DevTunnels;
 
-public sealed class DevTunnelService(IAuthenticationService authentication) : ITunnelService
+public sealed class DevTunnelService(IAuthenticationService authentication) : ITunnelService, IAccountLimitsService
 {
+    internal static bool IsQuotaExceeded(Exception? error)
+    {
+        for (var depth = 0; error is not null && depth < 8; depth++, error = error.InnerException)
+        {
+            if (error is HttpRequestException { StatusCode: System.Net.HttpStatusCode.TooManyRequests } ||
+                error is ToolkitException { Code: "QUOTA_EXCEEDED" or "CLI_RATE_LIMITED" })
+                return true;
+            if (error.Message.Contains("429", StringComparison.OrdinalIgnoreCase) ||
+                error.Message.Contains("TooManyRequests", StringComparison.OrdinalIgnoreCase) ||
+                error.Message.Contains("BandwidthPerUser", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
     internal static ConnectionState ClassifyStatus(ConnectionStatusChangedEventArgs args)
     {
         if (args.Status == SdkConnectionStatus.Connected) return ConnectionState.Connected;
@@ -37,6 +52,21 @@ public sealed class DevTunnelService(IAuthenticationService authentication) : IT
             return tunnels.Select(ToDiscovered).ToArray();
         }
         catch (UnauthorizedAccessException) { throw new ToolkitException("AUTHENTICATION_REQUIRED"); }
+        catch (Exception error) when (IsQuotaExceeded(error)) { throw new ToolkitException("QUOTA_EXCEEDED"); }
+    }
+
+    public async Task<AccountLimitsSnapshot> GetLimitsAsync(AccountProfile account, CancellationToken cancellationToken)
+    {
+        if (account.Provider == AccountProvider.TunnelToken)
+            throw new ToolkitException("LIMITS_REQUIRES_ACCOUNT", "Tokens de túnel não permitem consultar cotas da conta.");
+        await using var management = CreateManagement(account, cancellationToken);
+        try
+        {
+            var limits = await management.ListUserLimitsAsync(cancellationToken);
+            return AccountLimitsParser.ParseSdkLimits(account.Id, limits, DateTimeOffset.UtcNow);
+        }
+        catch (UnauthorizedAccessException) { throw new ToolkitException("AUTHENTICATION_REQUIRED"); }
+        catch (Exception error) when (IsQuotaExceeded(error)) { throw new ToolkitException("QUOTA_EXCEEDED"); }
     }
 
     public async Task<DiscoveredTunnel> GetAsync(AccountProfile account, TunnelProfile profile, CancellationToken cancellationToken)
@@ -69,11 +99,12 @@ public sealed class DevTunnelService(IAuthenticationService authentication) : IT
             }, cancellation: cancellationToken);
             return new RelayConnection(client, management, trace);
         }
-        catch
+        catch (Exception error)
         {
             await client.DisposeAsync();
             await management.DisposeAsync();
             trace.Close();
+            if (IsQuotaExceeded(error)) throw new ToolkitException("QUOTA_EXCEEDED");
             throw;
         }
     }
@@ -101,13 +132,17 @@ public sealed class DevTunnelService(IAuthenticationService authentication) : IT
             }, cancellationToken) ?? throw new ToolkitException("TUNNEL_NOT_FOUND");
         }
         catch (UnauthorizedAccessException) { throw new ToolkitException("TUNNEL_ACCESS_DENIED"); }
+        catch (Exception error) when (IsQuotaExceeded(error)) { throw new ToolkitException("QUOTA_EXCEEDED"); }
     }
 
     private static DiscoveredTunnel ToDiscovered(Tunnel tunnel) => new(
         tunnel.TunnelId ?? "", tunnel.ClusterId ?? "", tunnel.Name,
         tunnel.Ports?.Select(port => new RemotePort(port.PortNumber, port.Protocol, port.Description)).ToArray() ?? [],
         tunnel.Expiration is { } expiry ? new DateTimeOffset(DateTime.SpecifyKind(expiry, DateTimeKind.Utc)) : null,
-        tunnel.Status?.HostConnectionCount is { } hosts ? hosts.Current > 0 : null);
+        tunnel.Status?.HostConnectionCount is { } hosts ? hosts.Current > 0 : null)
+    {
+        Usage = AccountLimitsParser.ExtractUsage(tunnel, DateTimeOffset.UtcNow)
+    };
 
     private sealed class RelayConnection : IRelayConnection
     {

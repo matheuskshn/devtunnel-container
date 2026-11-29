@@ -36,6 +36,12 @@ public interface ITunnelService
     Task<IRelayConnection> ConnectAsync(AccountProfile account, TunnelProfile profile, CancellationToken cancellationToken);
 }
 
+/// <summary>Queries per-account quota and consumption limits without exposing raw CLI output or usernames.</summary>
+public interface IAccountLimitsService
+{
+    Task<AccountLimitsSnapshot> GetLimitsAsync(AccountProfile account, CancellationToken cancellationToken);
+}
+
 public interface IRelayConnection : IAsyncDisposable
 {
     ConnectionState State => ConnectionState.Connected;

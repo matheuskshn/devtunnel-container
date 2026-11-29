@@ -65,9 +65,34 @@ public sealed record TunnelProfile
 }
 
 public sealed record RemotePort(int PortNumber, string? Protocol = null, string? Description = null);
+public sealed record TunnelUsageSnapshot(
+    long? DownloadTotalBytes,
+    long? UploadTotalBytes,
+    long? DownloadRateBps,
+    long? DownloadRateLimitBps,
+    long? UploadRateBps,
+    long? UploadRateLimitBps,
+    int? HostConnections,
+    int? ClientConnections,
+    DateTimeOffset ObservedAt);
+public sealed record AccountLimitItem(
+    string Name,
+    string? CurrentText,
+    string? LimitText,
+    long? CurrentBytes,
+    long? LimitBytes,
+    double? Percent,
+    string? ResetsAfter,
+    string? Description);
+public sealed record AccountLimitsSnapshot(
+    string AccountId,
+    AccountLimitItem[] Items,
+    DateTimeOffset ObservedAt,
+    string? ErrorCode = null);
 public sealed record DiscoveredTunnel(string TunnelId, string ClusterId, string? Name, RemotePort[] Ports, DateTimeOffset? ExpiresAt = null, bool? HostOnline = null)
 {
     public string CanonicalId => $"{TunnelId}.{ClusterId}";
+    public TunnelUsageSnapshot? Usage { get; init; }
 }
 public sealed record EffectiveMapping(int RemotePort, string LocalAddress, int LocalPort);
 public sealed record ConnectionStatus(string ProfileId, ConnectionState State, DateTimeOffset? ConnectedAt = null, int RetryCount = 0, DateTimeOffset? NextRetryAt = null, string? ErrorCode = null, EffectiveMapping[]? Ports = null, DateTimeOffset? TunnelExpiresAt = null,
@@ -77,6 +102,7 @@ public sealed record ConnectionStatus(string ProfileId, ConnectionState State, D
     public DateTimeOffset? MetadataVerifiedAt { get; init; }
     public DateTimeOffset? ProxyVerifiedAt { get; init; }
     public string? TrafficErrorCode { get; init; }
+    public TunnelUsageSnapshot? Usage { get; init; }
 }
 public sealed record LoginChallenge(string VerificationUri, string UserCode, DateTimeOffset? ExpiresAt, string? Message = null);
 public sealed record LoginStatus(string AccountId, string State, LoginChallenge? Challenge = null, string? ErrorCode = null,
@@ -122,6 +148,7 @@ public sealed record AgentSnapshot(AccountProfile[] Accounts, TunnelProfile[] Tu
     public HostProfile[] Hosts { get; init; } = [];
     public HostStatus[] HostStatuses { get; init; } = [];
     public EchoStatus DiagnosticEcho { get; init; } = new(false);
+    public AccountLimitsSnapshot[] AccountLimits { get; init; } = [];
 }
 public sealed record ToolkitState(AccountProfile[] Accounts, TunnelProfile[] Tunnels, AppSettings Settings)
 {

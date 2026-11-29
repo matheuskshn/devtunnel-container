@@ -175,6 +175,63 @@ function validateSession(session: Session, config: Config): void {
           session.tunnel_custom_expiration_seconds <= 2592000)),
     "INVALID_SESSION_VALIDITY_STATE",
   );
+  if (session.tunnel_usage !== undefined) {
+    const u = session.tunnel_usage;
+    const validNum = (v: unknown) =>
+      v === undefined || (typeof v === "number" && Number.isFinite(v) && v >= 0);
+    check(
+      u &&
+        typeof u === "object" &&
+        !Array.isArray(u) &&
+        typeof u.observed_at === "string" &&
+        Number.isFinite(Date.parse(u.observed_at)) &&
+        [
+          u.download_total_bytes,
+          u.upload_total_bytes,
+          u.download_rate_bps,
+          u.download_rate_limit_bps,
+          u.upload_rate_bps,
+          u.upload_rate_limit_bps,
+          u.host_connections,
+          u.client_connections,
+        ].every(validNum),
+      "INVALID_SESSION_USAGE_STATE",
+    );
+  }
+  if (session.account_limits !== undefined) {
+    const l = session.account_limits;
+    const validOptStr = (v: unknown, max: number) =>
+      v === undefined || (typeof v === "string" && v.length <= max && !/[\x00-\x1f\x7f]/.test(v));
+    const validNum = (v: unknown) =>
+      v === undefined || (typeof v === "number" && Number.isFinite(v) && v >= 0);
+    check(
+      l &&
+        typeof l === "object" &&
+        !Array.isArray(l) &&
+        typeof l.observed_at === "string" &&
+        Number.isFinite(Date.parse(l.observed_at)) &&
+        Array.isArray(l.items) &&
+        l.items.length <= 32 &&
+        l.items.every(
+          (item) =>
+            item &&
+            typeof item === "object" &&
+            !Array.isArray(item) &&
+            typeof item.name === "string" &&
+            item.name.length > 0 &&
+            item.name.length <= 128 &&
+            !/[\x00-\x1f\x7f]/.test(item.name) &&
+            validOptStr(item.current_text, 128) &&
+            validOptStr(item.limit_text, 128) &&
+            validOptStr(item.resets_after, 128) &&
+            validOptStr(item.description, 256) &&
+            validNum(item.current_bytes) &&
+            validNum(item.limit_bytes) &&
+            validNum(item.percent),
+        ),
+      "INVALID_SESSION_LIMITS_STATE",
+    );
+  }
 }
 class StateMappings {
   readonly ids = new Set<string>();

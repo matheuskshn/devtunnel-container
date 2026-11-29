@@ -481,6 +481,7 @@ export class Manager {
     await runtime.credentials();
     if (s.host_token_expires_at !== previousHostExpiration)
       this.log("session_host_token_refreshed", s);
+    await this.refreshLimitsBestEffort(s, runtime);
     await this.configureSquid();
     s.desired = true;
     s.status = "starting";
@@ -493,7 +494,13 @@ export class Manager {
         void this.fail(s, new HubError("WORKER_FAILED"));
     });
     worker.on("message", (message: any) => {
-      if (message.type === "diagnostic" && isRelayDiagnosticCode(message.code)) this.log("session_relay_diagnostic", s, message.code);
+      if (message.type === "diagnostic" && isRelayDiagnosticCode(message.code)) {
+        this.log("session_relay_diagnostic", s, message.code);
+        if (message.code.endsWith("_HTTP_429") && this.workers.get(s.id) === worker) {
+          s.error = "QUOTA_EXCEEDED";
+          void this.store.save().catch(() => {});
+        }
+      }
       if (message.type === "maintenance") this.log("session_metadata_stale", s, "METADATA_REFRESH_FAILED");
       if (message.type === "credentials") {
         this.track(this.credentialsForWorker(s, runtime, worker, message.id, message.scope));
@@ -927,6 +934,14 @@ export class Manager {
     delete s.auth_expected_reauth_at;
     delete s.host_token_issued_at;
     delete s.host_token_expires_at;
+    delete s.account_limits;
+  }
+  private async refreshLimitsBestEffort(s: Session, runtime: SessionRuntime): Promise<void> {
+    try {
+      await runtime.limits();
+    } catch (e) {
+      this.log("session_limits_check_failed", s, errorCode(e));
+    }
   }
   private scheduleAuthChecks(): void {
     if (this.authCheckTimer) clearInterval(this.authCheckTimer);
@@ -943,6 +958,7 @@ export class Manager {
             try {
               const runtime = await this.runtime(s);
               await runtime.identity();
+              await this.refreshLimitsBestEffort(s, runtime);
               await this.store.save();
               this.log("session_auth_verified", s);
             } catch (e) {
@@ -1060,6 +1076,7 @@ export class Manager {
             "login",
             "start",
             "stop",
+            "limits",
             "logout",
             "remove",
           ].includes(operation),
@@ -1067,6 +1084,23 @@ export class Manager {
       );
       const s = this.store.get(id);
       if (operation === "reconnect") return this.reconnectSession(s, output);
+      if (operation === "limits") {
+        check(s.identity, "AUTH_REQUIRED");
+        const runtime = await this.runtime(s);
+        await runtime.limits();
+        if (s.tunnel_id) {
+          await runtime.details().catch((e) =>
+            this.log("session_usage_check_failed", s, errorCode(e)),
+          );
+        }
+        await this.store.save();
+        this.log("session_limits_refreshed", s);
+        return {
+          id: s.id,
+          tunnel_usage: s.tunnel_usage ?? null,
+          account_limits: s.account_limits ?? null,
+        };
+      }
       try {
         if (operation === "connect") {
           await this.authenticateSession(s, output);

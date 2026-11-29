@@ -13,11 +13,13 @@ import {
   check,
   DEFAULT_PROXY_PORT,
   HubError,
+  type AccountLimits,
   type Identity,
   type Provider,
   type Session,
   validCanonicalId,
 } from "./model.js";
+import { extractTunnelUsage, parseCliLimits } from "./limits.js";
 import { privateDirectory, type Persistence } from "./state.js";
 import {
   cleanEnvironment,
@@ -417,11 +419,14 @@ export class SessionRuntime {
         delete this.session.tunnel_custom_expiration_seconds;
       }
       this.session.tunnel_last_verified_at = new Date().toISOString();
+      const usage = extractTunnelUsage(tunnel);
+      if (usage) this.session.tunnel_usage = usage;
       return { ...tunnel, accessTokens: { host: token } };
     } catch (e) {
       if (e instanceof HubError) throw e;
       const status = (e as { response?: { status?: number } }).response?.status;
       if (status === 401) throw new HubError("AUTH_REQUIRED");
+      if (status === 429) throw new HubError("QUOTA_EXCEEDED");
       throw new HubError(
         status === 403 ? "TUNNEL_ACCESS_DENIED" : "COMMAND_FAILED",
       );
@@ -430,6 +435,12 @@ export class SessionRuntime {
       this.abort.signal.removeEventListener("abort", abort);
       cancellation.dispose();
     }
+  }
+  async limits(): Promise<AccountLimits> {
+    const raw = parseJson(await this.cli(["limits", "--json"]));
+    const parsed = parseCliLimits(raw);
+    this.session.account_limits = parsed;
+    return parsed;
   }
   async close(): Promise<void> {
     this.closing = true;
