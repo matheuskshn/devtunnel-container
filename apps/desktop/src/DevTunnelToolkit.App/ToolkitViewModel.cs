@@ -213,6 +213,7 @@ public sealed partial class ToolkitViewModel(IToolkitGateway gateway, Action<Act
         {
             case "account.login": await gateway.CallAsync<LoginStatus>(operation, new { id }, token); break;
             case "account.validate": await gateway.CallAsync<AccountProfile>(operation, new { id }, token); break;
+            case "account.limits": await gateway.CallAsync<AccountLimitsSnapshot>(operation, new { id }, token); break;
             case "tunnel.refresh": await gateway.CallAsync<DiscoveredTunnel>(operation, new { id }, token); break;
             case "account.cancel":
             case "account.remove":
@@ -230,12 +231,14 @@ public sealed partial class ToolkitViewModel(IToolkitGateway gateway, Action<Act
         "account.login" => "Login iniciado. Conclua a autenticação no provedor.",
         "account.cancel" => "Login cancelado.",
         "account.validate" => "Validação da conta concluída.",
+        "account.limits" => "Limites e cotas da conta atualizados.",
         "tunnel.refresh" => "Portas remotas atualizadas.",
         _ => "Operação concluída."
     }, operation switch
     {
         "account.login" => "Iniciando autenticação no provedor…",
         "account.validate" => "Validando autenticação da conta…",
+        "account.limits" => "Consultando limites e cotas da conta…",
         "tunnel.refresh" => "Consultando as portas do túnel no provedor…",
         "tunnel.connect" => "Solicitando conexão ao túnel…",
         "tunnel.reconnect" => "Solicitando reconexão ao túnel…",

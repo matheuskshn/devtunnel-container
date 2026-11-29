@@ -405,6 +405,15 @@ public sealed partial class MainWindow : Window
             content.Children.Add(KeyValue("Token de acesso expira em", account.ExpiresAt is { } expiry ? FormatDate(expiry) : "Não informado pelo provedor"));
             content.Children.Add(Text(account.Provider is AccountProvider.MicrosoftCli or AccountProvider.GitHubCli ? "O CLI não informa a validade exata. Alterar o login do CLI pode exigir autenticar novamente este perfil." : "A política da conta pode exigir novo login antes dessa data.", 11, color: "Muted"));
             content.Children.Add(KeyValue("Última validação", FormatDate(account.LastValidatedAt)));
+            if (snapshot.AccountLimits.FirstOrDefault(l => l.AccountId == account.Id) is { } limits)
+            {
+                var bw = limits.Items.FirstOrDefault(i => i.Name == "BandwidthPerUser") ?? limits.Items.FirstOrDefault();
+                if (bw is not null)
+                {
+                    var reset = string.IsNullOrWhiteSpace(bw.ResetsAfter) ? "" : $" (reset: {bw.ResetsAfter})";
+                    content.Children.Add(KeyValue($"Cota ({bw.Name})", $"{bw.CurrentText ?? FormatBytes(bw.CurrentBytes)} / {bw.LimitText ?? FormatBytes(bw.LimitBytes)}{reset}"));
+                }
+            }
             content.Children.Add(KeyValue("Túneis associados", snapshot.Tunnels.Count(t => t.AccountId == account.Id).ToString()));
             content.Children.Add(new ActivityPanel(_model, () => _model.AccountActivity(account.Id)));
             if (login?.Challenge is { } challenge)
@@ -434,6 +443,8 @@ public sealed partial class MainWindow : Window
             if (account.Provider != AccountProvider.TunnelToken)
                 actions.Children.Add(ActionButton("Autenticar", async () => await _model.ActionAsync("account.login", account.Id), true));
             actions.Children.Add(ActionButton("Validar", async () => await _model.ActionAsync("account.validate", account.Id)));
+            if (account.Provider != AccountProvider.TunnelToken)
+                actions.Children.Add(ActionButton("Consultar limites", async () => await _model.ActionAsync("account.limits", account.Id)));
             if (account.Provider != AccountProvider.TunnelToken)
                 actions.Children.Add(ActionButton("Descobrir túneis", async () => await _model.DiscoverAsync(account.Id)));
             actions.Children.Add(ActionButton("Editar", () => EditAccountAsync(account)));

@@ -64,6 +64,20 @@ public sealed class ViewModelTests
     }
 
     [Fact]
+    public async Task AccountLimitsActionCallsGatewayAndReportsSuccess()
+    {
+        var gateway = new FakeGateway();
+        var account = gateway.State.Accounts[0];
+        var snapshot = new AccountLimitsSnapshot(account.Id, [new("BandwidthPerUser", "0 B (0%)", "5.0 GB", 0, 5L * 1024 * 1024 * 1024, 0, "30.00:00:00", null)], DateTimeOffset.UtcNow);
+        gateway.Handler = (op, _, _) => op == "account.limits" ? Task.FromResult<object>(snapshot) : Task.FromResult<object>(gateway.State);
+        using var vm = new ToolkitViewModel(gateway);
+        await vm.RefreshAsync();
+        Assert.True(await vm.ActionAsync("account.limits", account.Id));
+        Assert.Single(gateway.Calls, call => call.Operation == "account.limits");
+        Assert.Equal("Limites e cotas da conta atualizados.", vm.Message);
+    }
+
+    [Fact]
     public async Task FailedOperationAlwaysClearsProgressWithoutExposingRawError()
     {
         using var vm = new ToolkitViewModel(new FakeGateway());
